@@ -99,7 +99,8 @@ Residual risk is stated plainly in the README. Specifically:
 ```
 
 Process model: a single long-running daemon per OS user (`keyleash daemon`),
-started at logon (Task Scheduler on Windows, launchd/systemd user units later).
+started by the owner (`keyleash daemon --background`); starting it at logon is
+a later phase (§15).
 The CLI is a thin client over the admin channel.
 
 ### 4.1 Packages
@@ -353,7 +354,8 @@ Windows per limit: `request`, `minute`, `hour` (rolling), `day`, `month`
      the highest input rate that could apply (cache-write rate if higher);
    - output: `max_tokens` (or the provider/model output ceiling if absent, or
      the policy `assume_max_output_tokens`) at the output rate, plus any
-     explicit thinking/reasoning budget;
+     explicit thinking/reasoning budget (Anthropic counts thinking inside
+     `max_tokens`, so there the larger of the two is used);
    - plus fixed per-request fees where a provider has them.
 2. The ledger atomically **reserves** that amount against every applicable
    scope/window. If any would exceed its limit the request is rejected
@@ -626,10 +628,11 @@ Approver.Approve(ctx, Request{Kind, Title, Detail, Note, Amount, PassID, Model, 
 
 ### 10.1 Inbound
 
-- Listens on `127.0.0.1` only (default port 47114; `[::1]` optional). Rejects
+- Listens on `127.0.0.1` only (default port 47114). Rejects
   non-loopback peers even if misconfigured.
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding
-  defence).
+- `Host` must be `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>`
+  (DNS rebinding defence; `[::1]` is accepted but unreachable while the
+  listener is IPv4 only).
 - Requests carrying an `Origin` header are rejected unless the origin is
   allowlisted (blocks malicious web pages calling localhost).
 - Routing: `/<provider>/<upstream path>` e.g. `/anthropic/v1/messages`.
@@ -645,8 +648,8 @@ Approver.Approve(ctx, Request{Kind, Title, Detail, Note, Amount, PassID, Model, 
 - TLS ≥ 1.2, system roots, certificate verification always on.
 - Redirects are never followed (`CheckRedirect` returns the 3xx to the client
   with `Location` intact but no credentials are sent onward).
-- Environment proxies (`HTTPS_PROXY`) are ignored unless an upstream proxy is
-  explicitly configured.
+- Environment proxies (`HTTPS_PROXY`) are ignored; an upstream proxy cannot
+  be configured.
 - Header hygiene by exact canonical names: strip hop-by-hop headers, all
   inbound credential headers for every provider style, `Cookie`,
   `Proxy-Authorization`; then set the provider's auth header from the vault.
@@ -672,11 +675,17 @@ Proxy-generated errors use the provider's error JSON shape where possible so
 SDKs surface a readable message. Status codes are chosen so SDK retry logic
 does the right thing: `401` invalid/expired pass, `423` locked or tripped,
 `403` limit/model/endpoint/approval denials (not retried), `429` only for
-concurrency (retrying later is correct), `502` upstream failures. Every proxy
-error carries an `x-keyleash-reason` header:
+concurrency (retrying later is correct), `502` upstream failures; `400`,
+`404`, `413`, `500` and `503` for malformed requests, unknown providers,
+oversized bodies and internal faults. Every proxy error carries an
+`x-keyleash-reason` header:
 `locked`, `away_limit`, `budget_exceeded`, `concurrency`, `tripped`,
 `model_denied`, `endpoint_denied`, `pass_invalid`, `pass_expired`,
-`approval_denied`, `approval_timeout`.
+`approval_denied`, `approval_timeout`, and for checks made before policy
+`upstream`, `non_loopback`, `host_denied`, `origin_denied`,
+`unknown_provider`, `bad_request`, `body_too_large`, `internal`
+(`internal/proxy/errors.go`), plus `provider_denied` and `no_key` from key
+selection (DAEMON.md).
 
 ### 10.5 Attribution
 
@@ -685,7 +694,7 @@ table, so the audit log answers "which program spent this".
 
 ## 11. Audit log
 
-- Append-only JSONL under `audit/YYYY-MM.jsonl`.
+- Append-only JSONL under `audit/audit-YYYY-MM.jsonl` (UTC month).
 - Each record: `{seq, ts, type, …fields, prev, hash}` where
   `hash = SHA-256(prev || canonical(record without hash))`. The first record of a
   file chains to the last hash of the previous file.
@@ -725,9 +734,10 @@ table, so the audit log answers "which program spent this".
 - Windows: named pipe `\\.\pipe\keyleash-<user SID>` with a DACL granting only
   the current user. Unix: socket in the data dir, mode 0600.
 - HTTP/JSON over the pipe. Endpoints (v1): `status`, `unlock`, `lock`, `away`,
-  `panic`, `shutdown`, `passes` (list/create/revoke), `limits` (get/set), `approvals`
-  (list/decide), `usage`, `audit/tail`, `vault/entries` (list/add/remove/rotate),
-  `vault/slots` (list/add/remove).
+  `panic`, `shutdown`, `resume`, `passes` (list/create/revoke), `keys`
+  (list/add/remove/use), `approvals` (list/decide), `usage`, `audit/tail`,
+  `audit/verify`, `config`, `vault/recovery` (rotate), `vault/slots` (remove).
+  DAEMON.md has the exact routes.
 - Mutating calls that weaken protection or spend more require a step-up
   (§9) regardless of caller. Reaching the channel proves only that the caller
   runs as the owner's OS user — as every agent does.
@@ -840,8 +850,8 @@ threshold = "$5"
 unknown = "approve"          # approve | deny | allow
 deny = []
 
-[limits.on_exceed]
-action = "deny"              # deny | approve
+[limits]
+on_exceed = "deny"           # deny | approve
 
 [approval]
 method = "hello"             # hello | passphrase | console | deny (§9)

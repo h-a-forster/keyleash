@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-keyleash is pre-alpha and has no tagged release yet. Only the latest commit
-on `master` receives fixes.
+keyleash is pre-alpha. Only the latest release (see CHANGELOG.md) and the
+latest commit on `master` receive fixes.
 
 ## Reporting a vulnerability
 

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -83,6 +84,50 @@ func TestRejects(t *testing.T) {
 	for name, text := range cases {
 		if _, err := Parse(text); err == nil {
 			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+// The spec's configuration examples must load, and the first one shows the
+// recommended defaults, so it must encode exactly as Default does.
+func TestSpecExamplesParse(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "SPEC.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocks []string
+	for _, part := range strings.Split(string(raw), "```toml\n")[1:] {
+		block, _, ok := strings.Cut(part, "```")
+		if !ok {
+			t.Fatal("unterminated toml block in SPEC.md")
+		}
+		blocks = append(blocks, block)
+	}
+	if len(blocks) == 0 {
+		t.Fatal("no toml blocks found in SPEC.md")
+	}
+	for i, b := range blocks {
+		c, err := Parse(b)
+		if err != nil {
+			t.Fatalf("SPEC.md toml block %d: %v", i+1, err)
+		}
+		if i > 0 {
+			continue
+		}
+		if len(c.Models.Deny) == 0 {
+			c.Models.Deny = nil // the example spells out the empty default
+		}
+		def, _ := Default("recommended")
+		want, err := def.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := c.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("SPEC.md example differs from the recommended defaults:\n%s\nwant:\n%s", got, want)
 		}
 	}
 }

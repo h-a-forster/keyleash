@@ -10,7 +10,11 @@ asleep. Providers only tell you afterwards, on the bill.
 keyleash puts the key in an encrypted vault on your computer and hands your
 tools a stand-in **pass** instead. A pass:
 
-- **only works on your machine**: copied anywhere else, it is useless;
+- **only works on your machine**: keyleash listens on loopback only, so a
+  pass copied to another computer is useless (on your own machine, a pass
+  from `keyleash pass create` works for any local program until it expires
+  or is revoked; one from
+  `keyleash run` on Windows works only for that agent's processes);
 - **only works while you are there**: walk away, lock the screen or let the
   laptop sleep, and spending is capped or stopped;
 - **only spends what you allow**: every request is checked against hard
@@ -26,7 +30,7 @@ Ledger.
 > work and are tested end to end, but the project is new and unaudited. Try
 > it with keys you can rotate. Windows is the main platform. On Linux and
 > macOS the vault, proxy and hard limits work, but idle and screen-lock
-> detection, Windows Hello, DPAPI unlock and process-bound passes
+> detection, Windows Hello and process-bound passes
 > (`keyleash run`) do not yet; only sleep and lease expiry lock it
 > automatically there.
 
@@ -59,8 +63,10 @@ for LLM API keys.
 - **Vault.** Provider keys are stored with envelope encryption: a random
   256-bit data key seals each secret with XChaCha20-Poly1305 under
   authenticated metadata. The data key is unlocked through independent key
-  slots (Windows Hello / TPM, an Argon2id passphrase, a one-time recovery code,
-  optionally DPAPI). Keys are decrypted per request and never cached.
+  slots: `keyleash init` creates one (Windows Hello / TPM, or an Argon2id
+  passphrase) plus a one-time recovery code. The vault format also has DPAPI
+  and extra slots, but no command adds them yet. Keys are decrypted per
+  request and never cached.
 - **Proxy.** A loopback-only reverse proxy. Clients set their base URL
   (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`, …) to keyleash and authenticate
   with a pass. keyleash verifies the pass, strips client credentials, injects
@@ -96,7 +102,7 @@ the key from agents. keyleash also **governs** it:
 | Limits hold under concurrency | Reserve-then-settle, not count-after-the-fact |
 | Leaked passes are useless elsewhere | Loopback-only, scoped, expiring, optionally bound to one process |
 | Confirm on device | Windows Hello step-up for risky spend |
-| Hardware-bound vault | TPM-backed Hello slot, with passphrase and recovery slots so you can't lock yourself out |
+| Hardware-bound vault | TPM-backed Hello slot, with a recovery code so you can't lock yourself out |
 | Tamper-evident record | Hash-chained, keyed audit log with per-process attribution |
 | Small footprint | One static binary, no Docker, no database server |
 

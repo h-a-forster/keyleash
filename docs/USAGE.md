@@ -271,7 +271,10 @@ worst-case cost (a pessimistic input estimate plus `max_tokens` at the
 model's output rate) against every applicable limit. When the response
 arrives (streamed or not) the reservation settles to the real cost the
 provider reported. If the real usage cannot be read, the full reservation is
-charged. Parallel requests therefore cannot overshoot a limit. A request
+charged. Parallel requests therefore cannot overshoot a limit, except when
+the provider bills more than the worst-case estimate (for example for
+server-side tool loops); that excess is charged in full, flagged as an
+overrun in the ledger, and counts against later requests. A request
 that would exceed a limit gets HTTP `403` with `x-keyleash-reason:
 budget_exceeded` (not `429`, so SDKs do not retry it), and a message naming
 the limit.
@@ -338,7 +341,8 @@ typed into the daemon's own terminal. Step-ups are needed for unknown models
 going over a limit (with `limits.on_exceed = "approve"`), unattended grants,
 leaving Tripped, creating passes beyond the `run` defaults, adding keys
 (after the first), `keyleash keys use`, removing keys, rotating the recovery
-code and removing vault slots. The request waits up to `approval.timeout`
+code and removing vault slots (admin API only; the CLI has no command for
+it). The request waits up to `approval.timeout`
 (60 s):
 
 - `approval.method = "hello"` (default with Windows Hello): a Hello prompt
